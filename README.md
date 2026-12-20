@@ -108,15 +108,23 @@ because the host returns the recorded `ABORTED` operation for the old key.
 
 ## Install and configure
 
-From the DeerFlow checkout root:
+These commands assume sibling checkouts named `deer-flow` and
+`deerflow-extension-skill-review`. For a tested DeerFlow revision, see
+`host_ref` in the [CI workflow](.github/workflows/ci.yml).
+
+From the DeerFlow checkout root, with `config.yaml` in place, run the
+following commands. Use an absolute path because Make runs the installer
+from `backend/`.
 
 ```sh
-make extension-install SOURCE=examples/deerflow-extension-skill-review
+make extension-install SOURCE="$PWD/../deerflow-extension-skill-review"
+make extension-list
 ```
 
-The extension needs three operator grants in `config.yaml`. A restart is
-required. The skill mutation prerequisites apply: a durable database backend,
-`run_events.backend: db`, and a single POSIX host with local disk.
+Update the `skill-review` entry the installer added to `config.yaml` with
+the three operator grants below, then restart DeerFlow. Skill mutation
+requires a durable database backend, `run_events.backend: db`, and a
+single POSIX host with local disk.
 
 ```yaml
 plugins:
@@ -169,13 +177,13 @@ only. Another owner's candidate reads as 404.
 
 ## Offline tests
 
-The tests use a fake host that implements only the public contract and a
-scripted model. They need no Gateway, model or network:
+Run from the root of this extension checkout, with DeerFlow in
+`../deer-flow`. The tests use the local extension API, a fake host and a
+scripted model. Once dependencies are installed, the tests run offline.
 
 ```sh
-cd examples/deerflow-extension-skill-review
 uv run --no-project --python 3.12 --with pytest --with pytest-asyncio --with httpx \
-    --with ../../backend/packages/extension-api \
+    --with ../deer-flow/backend/packages/extension-api \
     --with-editable . python -m pytest tests/ -q
 ```
 
@@ -214,7 +222,7 @@ original bytes. The same file covers these refusal paths:
 - **No quality claim.** The checks are structural: grounding, size and name. The
   owner decides whether a draft is better. For regression-gated publication,
   submit the candidate text to the
-  [skill-evolution example](../deerflow-extension-skill-evolution/README.md).
+  [skill-evolution example](https://github.com/deer-flow/deerflow-extension-skill-evolution#readme).
 - [#7575](https://github.com/bytedance/deer-flow/pull/7575) proposes a broader
   self-evolution extension with its own UI and versioning. This example adds
   only the trigger and the draft, and uses the merged host contract for the
