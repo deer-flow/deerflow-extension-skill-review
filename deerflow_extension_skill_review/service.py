@@ -462,7 +462,9 @@ class ReviewService:
         for candidate_id, old in list(self._candidates.items()):
             if len(self._candidates) <= _MAX_CANDIDATES:
                 break
-            if old.state != "pending":
+            # The owner still needs the accepted operation ID to reconcile a
+            # commit or rollback. A publishing candidate also holds its skill's slot.
+            if old.state not in {"pending", "publishing", "reverting"}:
                 del self._candidates[candidate_id]
 
     # -- owner decisions ------------------------------------------------------
