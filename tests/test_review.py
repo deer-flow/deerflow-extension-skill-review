@@ -501,3 +501,54 @@ async def test_cooldown_starts_when_recovery_finishes_a_prepared_commit():
     assert after_recovery == ["COOLDOWN", "COOLDOWN", "STAGED"]
     assert service.get_candidate(candidate_id).state == "applied"
     assert len(model.requests) == 2
+
+
+@pytest.mark.parametrize("publication", ["PREPARED", "NEEDS_REPAIR"])
+@pytest.mark.parametrize("action", ["apply", "revert"])
+async def test_history_eviction_preserves_recoverable_operations(monkeypatch, publication, action):
+    """An unrelated draft must not prevent an owner from reconciling an accepted operation."""
+    monkeypatch.setattr("deerflow_extension_skill_review.service._MAX_CANDIDATES", 1)
+    other = "another-report"
+    mutations = FakeMutations(skills={SKILL: BASE_MAIN, other: BASE_MAIN.replace(SKILL, other)})
+    model = FakeModel(revise(), revise(content=FIXED_MAIN.replace(SKILL, other)), revise())
+    service, evidence, _, _ = await _started(mutations=mutations, model=model, cooldown_runs=1)
+    try:
+        first = (await _review(service, "run-1")).candidate_id
+        if action == "apply":
+            mutations.commit_publications = [publication]
+            retry = service.apply
+        else:
+            await service.apply(first, owner_id=OWNER)
+            mutations.revert_publications = [publication]
+            retry = service.revert
+        accepted = await retry(first, owner_id=OWNER)
+        assert accepted.publication == publication
+
+        evidence.events = [tool_round(seq, ("read_file", {"path": f"/mnt/skills/custom/{other}/SKILL.md"})) for seq in (5, 7)]
+        second = await _review(service, "run-2")
+        assert second.code == "STAGED"
+        if action == "apply":
+            evidence.events = tool_heavy_run()
+            assert (await _review(service, "run-3")).code == "PUBLISHING"
+
+        mutations.finish_publication(accepted.operation_id)
+        recovered = await retry(first, owner_id=OWNER)
+        assert (recovered.operation_id, recovered.publication) == (accepted.operation_id, "APPLIED")
+        assert mutations.commit_calls == 1
+        assert mutations.revert_calls == (1 if action == "revert" else 0)
+        if action == "apply":
+            assert (await _review(service, "run-4")).code == "COOLDOWN"
+    finally:
+        await service.stop()
+
+
+async def test_history_eviction_still_removes_finished_candidates(monkeypatch):
+    monkeypatch.setattr("deerflow_extension_skill_review.service._MAX_CANDIDATES", 1)
+    service, _, _, _ = await _started(model=FakeModel(revise(), revise()))
+    try:
+        first = await _review(service, "run-1")
+        await service.discard(first.candidate_id, owner_id=OWNER)
+        second = await _review(service, "run-2")
+        assert [candidate.candidate_id for candidate in service.candidates_for(OWNER)] == [second.candidate_id]
+    finally:
+        await service.stop()
